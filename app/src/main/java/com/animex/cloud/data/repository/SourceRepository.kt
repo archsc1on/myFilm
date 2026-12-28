@@ -41,8 +41,9 @@ class SourceRepository(
         val parsed = UrlValidator.parseHttps(rawUrl)
             ?: throw IllegalArgumentException("Repository URL must use https")
         val manifest = pluginRepository.fetchManifest(parsed.toString()).getOrThrow()
+        val resolved = UrlValidator.parseHttps(manifest.resolvedUrl) ?: parsed
         val entity = ExtensionEntity(
-            repoUrl = parsed.toString(),
+            repoUrl = resolved.toString(),
             name = manifest.name.ifBlank { parsed.host },
             addedAt = System.currentTimeMillis(),
         )

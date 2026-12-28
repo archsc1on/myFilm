@@ -127,9 +127,15 @@ class PluginManager(
     }
 
     private fun download(url: HttpUrl, destination: File, expectedSha256: String?) {
-        val request = Request.Builder().url(url).header("Accept", "application/octet-stream").build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", SecureHttpClient.BROWSER_USER_AGENT)
+            .header("Accept", "application/octet-stream, */*")
+            .build()
         http.client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Plugin download failed: HTTP ${response.code}")
+            if (!response.isSuccessful) {
+                throw IOException("Plugin download failed: HTTP ${response.code} from ${url.host}")
+            }
             val body = response.body ?: throw IOException("Empty plugin response")
             if (body.contentLength() > MAX_PLUGIN_BYTES) throw IOException("Plugin exceeds size limit")
             val digest = MessageDigest.getInstance("SHA-256")

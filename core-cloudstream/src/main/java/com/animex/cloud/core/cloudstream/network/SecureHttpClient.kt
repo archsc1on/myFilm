@@ -37,6 +37,13 @@ class SecureHttpClient(
         .build()
 
     fun isValidUrl(url: String?): Boolean = UrlValidator.isValidHttps(url)
+
+    companion object {
+        // CDN/Cloudflare fronts often reject OkHttp's default agent with 403 or an endless challenge.
+        const val BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/126.0.0.0 Mobile Safari/537.36"
+    }
 }
 
 private object PublicOnlyDns : Dns {
