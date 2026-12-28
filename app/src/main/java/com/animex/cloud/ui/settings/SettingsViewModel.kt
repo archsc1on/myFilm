@@ -2,6 +2,7 @@ package com.animex.cloud.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.animex.cloud.core.cloudstream.network.GithubMirror
 import com.animex.cloud.data.repository.SourceRepository
 import com.animex.cloud.data.settings.SettingsRepository
 import com.animex.cloud.data.settings.UserSettings
@@ -17,6 +18,7 @@ data class SettingsUiState(
     val repositoryCount: Int = 0,
     val cacheMessage: String? = null,
     val isClearingCache: Boolean = false,
+    val githubMirrorError: String? = null,
 )
 
 class SettingsViewModel(
@@ -49,6 +51,18 @@ class SettingsViewModel(
 
     fun setSubtitleLanguage(language: String) {
         settingsRepository.setSubtitleLanguage(language)
+    }
+
+    fun setGithubMirror(raw: String) {
+        val normalized = GithubMirror.parseMirror(raw)
+        if (normalized == null) {
+            _uiState.update {
+                it.copy(githubMirrorError = "Enter an https:// URL, or leave empty for a direct connection.")
+            }
+            return
+        }
+        settingsRepository.setGithubMirror(normalized)
+        _uiState.update { it.copy(githubMirrorError = null) }
     }
 
     fun clearCache() {

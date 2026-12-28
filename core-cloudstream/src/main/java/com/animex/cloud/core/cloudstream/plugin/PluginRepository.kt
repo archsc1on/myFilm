@@ -1,5 +1,6 @@
 package com.animex.cloud.core.cloudstream.plugin
 
+import com.animex.cloud.core.cloudstream.network.GithubMirror
 import com.animex.cloud.core.cloudstream.network.SecureHttpClient
 import com.animex.cloud.core.cloudstream.network.UrlValidator
 import com.animex.cloud.core.cloudstream.util.runSuspendCatching
@@ -49,6 +50,7 @@ data class PluginRepoManifest(
 
 class PluginRepository(
     private val http: SecureHttpClient,
+    private val githubMirror: () -> String = { "" },
 ) {
     private val json = Json { isLenient = true }
 
@@ -71,7 +73,7 @@ class PluginRepository(
     }
 
     private fun parseManifest(baseUrl: HttpUrl): PluginRepoManifest =
-        when (val root = fetchJson(baseUrl)) {
+        when (val root = fetchJsonWithMirror(baseUrl)) {
             is JsonArray -> PluginRepoManifest(
                 name = baseUrl.host,
                 description = null,
@@ -100,7 +102,7 @@ class PluginRepository(
                 continue
             }
             try {
-                val plugins = when (val listRoot = fetchJson(listUrl)) {
+                val plugins = when (val listRoot = fetchJsonWithMirror(listUrl)) {
                     is JsonArray -> mapPlugins(listRoot, listUrl)
                     is JsonObject -> (listRoot["plugins"] as? JsonArray)?.let { mapPlugins(it, listUrl) }.orEmpty()
                     else -> emptyList()
@@ -153,6 +155,18 @@ class PluginRepository(
         val ref = segments[3]
         val rest = segments.drop(4).joinToString("/")
         return "https://raw.githubusercontent.com/$owner/$repo/$ref/$rest"
+    }
+
+    private fun fetchJsonWithMirror(url: HttpUrl): JsonElement {
+        val mirror = githubMirror()
+        val mirrored = if (mirror.isBlank()) url else GithubMirror.rewrite(url, mirror)
+        if (mirrored == url) return fetchJson(url)
+        return try {
+            fetchJson(mirrored)
+        } catch (error: IOException) {
+            // A dead mirror should not hide a reachable GitHub connection.
+            fetchJson(url)
+        }
     }
 
     private fun fetchJson(url: HttpUrl): JsonElement {

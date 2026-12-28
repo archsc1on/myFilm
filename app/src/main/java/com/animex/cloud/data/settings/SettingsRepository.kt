@@ -1,6 +1,7 @@
 package com.animex.cloud.data.settings
 
 import android.content.Context
+import com.animex.cloud.core.cloudstream.network.GithubMirror
 import com.animex.cloud.core.cloudstream.util.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ data class UserSettings(
     val dynamicColor: Boolean = false,
     val preferExternalPlayer: Boolean = false,
     val subtitleLanguage: String = SettingsRepository.DEFAULT_SUBTITLE_LANGUAGE,
+    val githubMirror: String = SettingsRepository.DEFAULT_GITHUB_MIRROR,
 )
 
 class SettingsRepository(context: Context) {
@@ -37,6 +39,11 @@ class SettingsRepository(context: Context) {
         _settings.value = _settings.value.copy(subtitleLanguage = safeLanguage)
     }
 
+    fun setGithubMirror(mirror: String) {
+        prefs.edit().putString(KEY_GITHUB_MIRROR, mirror).apply()
+        _settings.value = _settings.value.copy(githubMirror = mirror)
+    }
+
     suspend fun clearCache(): Result<Long> = runSuspendCatching {
         withContext(Dispatchers.IO) {
             var freed = 0L
@@ -54,15 +61,20 @@ class SettingsRepository(context: Context) {
         subtitleLanguage = prefs.getString(KEY_SUBTITLE_LANGUAGE, DEFAULT_SUBTITLE_LANGUAGE)
             ?.takeIf { it in SUPPORTED_SUBTITLE_LANGUAGES }
             ?: DEFAULT_SUBTITLE_LANGUAGE,
+        githubMirror = prefs.getString(KEY_GITHUB_MIRROR, DEFAULT_GITHUB_MIRROR)
+            ?.let(GithubMirror::parseMirror)
+            ?: DEFAULT_GITHUB_MIRROR,
     )
 
     companion object {
         const val DEFAULT_SUBTITLE_LANGUAGE = "id"
         const val SUBTITLE_OFF = "off"
+        const val DEFAULT_GITHUB_MIRROR = "https://ghproxy.net/"
         val SUPPORTED_SUBTITLE_LANGUAGES = listOf("id", "en", SUBTITLE_OFF)
         private const val PREFS_NAME = "animex_settings"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_EXTERNAL_PLAYER = "external_player"
         private const val KEY_SUBTITLE_LANGUAGE = "subtitle_language"
+        private const val KEY_GITHUB_MIRROR = "github_mirror"
     }
 }

@@ -22,8 +22,12 @@ class AppContainer(context: Context) {
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
     val httpClient: SecureHttpClient by lazy { SecureHttpClient() }
-    val pluginRepository: PluginRepository by lazy { PluginRepository(httpClient) }
-    val pluginManager: PluginManager by lazy { PluginManager(appContext, httpClient) }
+    val pluginRepository: PluginRepository by lazy {
+        PluginRepository(httpClient) { settingsRepository.settings.value.githubMirror }
+    }
+    val pluginManager: PluginManager by lazy {
+        PluginManager(appContext, httpClient) { settingsRepository.settings.value.githubMirror }
+    }
     val sourceRegistry: SourceRegistry by lazy { SourceRegistry() }
     val database: AppDatabase by lazy { AppDatabase.create(appContext) }
     val libraryRepository: LibraryRepository by lazy {

@@ -1,6 +1,7 @@
 package com.animex.cloud.core.cloudstream.plugin
 
 import android.content.Context
+import com.animex.cloud.core.cloudstream.network.GithubMirror
 import com.animex.cloud.core.cloudstream.network.SecureHttpClient
 import com.animex.cloud.core.cloudstream.network.UrlValidator
 import com.animex.cloud.core.cloudstream.util.runSuspendCatching
@@ -16,9 +17,13 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipFile
+import javax.net.ssl.SSLException
 
 class LoadedPlugin(
     val id: String,
@@ -33,6 +38,7 @@ class LoadedPlugin(
 class PluginManager(
     context: Context,
     private val http: SecureHttpClient,
+    private val githubMirror: () -> String = { "" },
 ) {
     private val appContext = context.applicationContext
     private val pluginsDir = File(appContext.filesDir, PLUGINS_DIR).apply { mkdirs() }
@@ -127,44 +133,76 @@ class PluginManager(
     }
 
     private fun download(url: HttpUrl, destination: File, expectedSha256: String?) {
+        val mirror = githubMirror()
+        val mirrored = if (mirror.isBlank()) url else GithubMirror.rewrite(url, mirror)
+        if (mirrored == url) {
+            downloadOnce(url, destination, expectedSha256)
+            return
+        }
+        try {
+            downloadOnce(mirrored, destination, expectedSha256)
+        } catch (error: IOException) {
+            downloadOnce(url, destination, expectedSha256)
+        }
+    }
+
+    private fun downloadOnce(url: HttpUrl, destination: File, expectedSha256: String?) {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", SecureHttpClient.BROWSER_USER_AGENT)
             .header("Accept", "application/octet-stream, */*")
             .build()
-        http.client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Plugin download failed: HTTP ${response.code} from ${url.host}")
-            }
-            val body = response.body ?: throw IOException("Empty plugin response")
-            if (body.contentLength() > MAX_PLUGIN_BYTES) throw IOException("Plugin exceeds size limit")
-            val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            body.byteStream().use { input ->
-                destination.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        if (total > MAX_PLUGIN_BYTES) throw IOException("Plugin exceeds size limit")
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
+        try {
+            http.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException(httpErrorMessage(response.code, url.host))
+                }
+                val body = response.body ?: throw IOException("Empty plugin response from ${url.host}")
+                if (body.contentLength() > MAX_PLUGIN_BYTES) throw IOException("Plugin exceeds size limit")
+                val digest = MessageDigest.getInstance("SHA-256")
+                var total = 0L
+                body.byteStream().use { input ->
+                    destination.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_PLUGIN_BYTES) throw IOException("Plugin exceeds size limit")
+                            digest.update(buffer, 0, read)
+                            output.write(buffer, 0, read)
+                        }
                     }
                 }
-            }
-            if (total == 0L) throw IOException("Plugin file is empty")
-            if (expectedSha256 != null) {
-                val actual = digest.digest().joinToString("") { byte ->
-                    (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+                if (total == 0L) throw IOException("Plugin file is empty")
+                if (expectedSha256 != null) {
+                    val actual = digest.digest().joinToString("") { byte ->
+                        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+                    }
+                    val matches = MessageDigest.isEqual(
+                        actual.toByteArray(Charsets.US_ASCII),
+                        expectedSha256.toByteArray(Charsets.US_ASCII),
+                    )
+                    if (!matches) throw IOException("Plugin hash mismatch")
                 }
-                val matches = MessageDigest.isEqual(
-                    actual.toByteArray(Charsets.US_ASCII),
-                    expectedSha256.toByteArray(Charsets.US_ASCII),
-                )
-                if (!matches) throw IOException("Plugin hash mismatch")
             }
+        } catch (error: SocketTimeoutException) {
+            throw IOException("Plugin download timed out (${url.host}). Check your connection and mirror setting.")
+        } catch (error: UnknownHostException) {
+            throw IOException("Cannot resolve ${url.host}. The domain may be blocked by your network or DNS.")
+        } catch (error: SSLException) {
+            throw IOException("Secure connection to ${url.host} failed.")
+        } catch (error: InterruptedIOException) {
+            throw IOException("Plugin download timed out (${url.host}). Try again.")
         }
+    }
+
+    private fun httpErrorMessage(code: Int, host: String): String = when (code) {
+        403 -> "Plugin download denied by $host (HTTP 403). Try a different mirror in Settings."
+        404 -> "Plugin file not found on $host (HTTP 404). The repository catalog may be out of date."
+        429 -> "$host is rate limiting downloads (HTTP 429). Try again later."
+        in 500..599 -> "$host returned a server error (HTTP $code). Try again later."
+        else -> "Plugin download failed: HTTP $code from $host"
     }
 
     private fun validateArchive(file: File) {

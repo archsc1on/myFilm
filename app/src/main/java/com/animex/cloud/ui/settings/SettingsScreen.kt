@@ -3,6 +3,7 @@ package com.animex.cloud.ui.settings
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,21 +17,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,6 +63,7 @@ fun SettingsRoute(
         onDynamicColorChange = viewModel::setDynamicColor,
         onPreferExternalChange = viewModel::setPreferExternalPlayer,
         onSubtitleLanguageChange = viewModel::setSubtitleLanguage,
+        onGithubMirrorChange = viewModel::setGithubMirror,
         onClearCache = viewModel::clearCache,
         onManageRepositories = onManageRepositories,
     )
@@ -63,6 +75,7 @@ fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onPreferExternalChange: (Boolean) -> Unit,
     onSubtitleLanguageChange: (String) -> Unit,
+    onGithubMirrorChange: (String) -> Unit,
     onClearCache: () -> Unit,
     onManageRepositories: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,7 +92,7 @@ fun SettingsScreen(
         item(key = "settings_header") {
             ScreenHeader(
                 title = "Settings",
-                subtitle = "Player, appearance and storage",
+                subtitle = "Player, appearance, network and storage",
             )
         }
 
@@ -165,6 +178,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item(key = "settings_network") {
+            SettingsSection(title = "Extensions network") {
+                GithubMirrorSetting(
+                    current = settings.githubMirror,
+                    errorMessage = state.githubMirrorError,
+                    onSave = onGithubMirrorChange,
+                )
             }
         }
 
@@ -287,6 +310,85 @@ private fun SettingsSection(
         }
     }
 }
+
+@Composable
+private fun GithubMirrorSetting(
+    current: String,
+    errorMessage: String?,
+    onSave: (String) -> Unit,
+) {
+    var input by rememberSaveable(current) { mutableStateOf(current) }
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "GitHub mirror / CDN",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "Used to fetch repository JSON and plugin files hosted on GitHub. Pick a preset, enter a custom mirror, or use Direct to connect to GitHub without a mirror. Mirrors are third-party services; plugin files are still checked against their SHA-256 hash when available.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MIRROR_PRESETS.forEach { (label, value) ->
+                Pill(
+                    text = label,
+                    selected = current == value,
+                    onClick = { onSave(value) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Mirror base URL") },
+            placeholder = { Text("https://ghproxy.net/") },
+            isError = errorMessage != null,
+            shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (input.trim() != current) onSave(input) },
+            ),
+        )
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Button(
+            onClick = { onSave(input) },
+            enabled = input.trim() != current,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            Text("Save mirror")
+        }
+    }
+}
+
+private val MIRROR_PRESETS = listOf(
+    "ghproxy.net" to "https://ghproxy.net/",
+    "gh-proxy.com" to "https://gh-proxy.com/",
+    "jsDelivr" to "https://cdn.jsdelivr.net",
+    "Direct" to "",
+)
 
 private val SUBTITLE_OPTIONS = listOf(
     "id" to "Indonesian",
